@@ -2,275 +2,158 @@
 
 import { useState } from "react";
 
-const steps = [
+const algorithmSteps = [
   {
-    number: "01",
-    kicker: "固定规范",
-    title: "从左下角选择第一条外边",
-    copy: "枚举“哪一块拼片的哪一条边”落在矩形底边起点。把这条边对齐到 +x 方向后，这块拼片的旋转和平移就被唯一确定。",
-    note: "一个边—边对齐，直接确定一个刚体变换。",
+    no: "01",
+    title: "预处理",
+    body: "计算所有拼片总面积 A；记录每条有向边的长度、方向、所属拼片及其内侧。预先建立边长索引和候选变换表。",
+    formula: "A = 所有拼片面积之和",
   },
   {
-    number: "02",
-    kicker: "沿外框搜索",
-    title: "依次接出完整底边",
-    copy: "DFS 只枚举下一条共线、同向、首尾相接的拼片外边。每加入一条边，就把对应拼片放入全局坐标系，并立刻做越界与重叠检查。",
-    note: "底边累计长度就是候选宽度 W。",
+    no: "02",
+    title: "选择起始边并定姿",
+    body: "枚举拼片的一条有向边 e₀，把起点放到矩形左下角 (0,0)，方向对齐 +x，拼片内部朝上。一次边对齐唯一确定整块拼片的旋转和平移。",
+    formula: "",
   },
   {
-    number: "03",
-    kicker: "面积锁高",
-    title: "宽度一旦确定，高度不再枚举",
-    copy: "所有拼片总面积 A 是常数。底边到达第一个直角转弯时得到 W，于是矩形高度由 H = A / W 唯一确定。",
-    note: "面积约束把二维尺寸搜索降成一维边界搜索。",
+    no: "03",
+    title: "扩展底边",
+    body: "当前端点为 c，枚举下一条有向边 e。将 e 的起点放到 c，并沿 +x 对齐；随后放入整块拼片并执行剪枝。底边累计长度记为 s。",
+    formula: "",
   },
   {
-    number: "04",
-    kicker: "闭合边环",
-    title: "继续走完右、上、左三条边",
-    copy: "方向严格按 +x、+y、−x、−y 变化，且只允许在拼片边的端点转 90°。题设保证每片至少贡献一条外边，因此边环走完时，所有拼片的位置都已确定。",
-    note: "不需要再猜内部缝怎样一一配对。",
+    no: "04",
+    title: "枚举第一次转弯",
+    body: "每到一条外边的端点，DFS 都尝试“继续走底边”或“在此转向 +y”。若转弯，则当前累计长度成为 W，并由总面积计算 H。",
+    formula: "W = 底边累计长度，H = A / W",
   },
   {
-    number: "05",
-    kicker: "严格验收",
-    title: "用集合关系确认真正完成拼接",
-    copy: "最后验证所有拼片都在矩形内、任意两片内部不重叠、拼片并集与目标矩形完全相等。三个条件同时成立，才返回答案。",
-    note: "边界闭合只是候选；精确并集校验才是证书。",
+    no: "05",
+    title: "走完其余三边",
+    body: "矩形尺寸确定后，右边必须累计到 H，顶边必须累计到 W，左边必须累计到 H。小于目标就继续，大于目标立即回溯，恰好等于目标时强制转弯。",
+    formula: "右边走 H，顶边走 W，左边走 H",
+  },
+  {
+    no: "06",
+    title: "严格验收",
+    body: "全部拼片获得位姿后，检查所有拼片位于矩形内、任意两片内部不重叠。由于矩形面积等于拼片总面积，这两项成立即不存在正面积空洞。",
+    formula: "",
   },
 ];
 
-function PieceDefs({ prefix }: { prefix: string }) {
-  return (
-    <defs>
-      <linearGradient id={`${prefix}-a`} x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#ff9a62" />
-        <stop offset="1" stopColor="#ef5d52" />
-      </linearGradient>
-      <linearGradient id={`${prefix}-b`} x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#ffcf6f" />
-        <stop offset="1" stopColor="#f29d49" />
-      </linearGradient>
-      <linearGradient id={`${prefix}-c`} x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#5ed6c2" />
-        <stop offset="1" stopColor="#27a9a2" />
-      </linearGradient>
-      <linearGradient id={`${prefix}-d`} x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#91a8ff" />
-        <stop offset="1" stopColor="#6874db" />
-      </linearGradient>
-      <linearGradient id={`${prefix}-e`} x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#d59cf5" />
-        <stop offset="1" stopColor="#9b62d1" />
-      </linearGradient>
-      <filter id={`${prefix}-shadow`} x="-20%" y="-20%" width="140%" height="150%">
-        <feDropShadow dx="0" dy="12" stdDeviation="12" floodColor="#14253e" floodOpacity=".18" />
-      </filter>
-      <filter id={`${prefix}-glow`} x="-40%" y="-40%" width="180%" height="180%">
-        <feGaussianBlur stdDeviation="6" result="blur" />
-        <feMerge>
-          <feMergeNode in="blur" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
-      <pattern id={`${prefix}-grain`} width="18" height="18" patternUnits="userSpaceOnUse">
-        <circle cx="3" cy="3" r="1.1" fill="#fff" opacity=".22" />
-        <circle cx="13" cy="10" r=".8" fill="#fff" opacity=".14" />
-      </pattern>
-      <marker id={`${prefix}-arrow`} markerWidth="12" markerHeight="12" refX="9" refY="5" orient="auto">
-        <path d="M0,0 L10,5 L0,10 Z" fill="#15344a" />
-      </marker>
-      <marker id={`${prefix}-arrowMint`} markerWidth="12" markerHeight="12" refX="9" refY="5" orient="auto">
-        <path d="M0,0 L10,5 L0,10 Z" fill="#62e2c5" />
-      </marker>
-    </defs>
-  );
-}
+const pruningRows = [
+  ["生成候选边", "当前外框边被重复使用", "拒绝该候选"],
+  ["推导拼片位姿", "同一拼片已有位姿，且新推导的变换与原位姿不一致", "拒绝该候选"],
+  ["放入整块拼片", "新拼片与已放拼片产生正面积重叠", "回溯"],
+  ["放入整块拼片", "新拼片越过当前已知的矩形内侧半平面", "回溯"],
+  ["沿已定长的边前进", "累计长度超过该边目标长度 W 或 H", "回溯"],
+  ["底边尝试转弯", "W、H 不在题目给定范围，或已有拼片越过新确定的右边界", "回溯"],
+  ["填充剩余边长", "剩余候选边长度不可能组合出尚缺长度", "回溯"],
+  ["外框闭合", "存在未定姿拼片，或最终集合校验不成立", "回溯"],
+];
 
-function PuzzlePieces({ prefix, muted = false }: { prefix: string; muted?: boolean }) {
-  const pieceClass = muted ? "puzzle-piece muted" : "puzzle-piece";
-  return (
-    <g className="puzzle-assembly">
-      <g filter={`url(#${prefix}-shadow)`}>
-        <path className={pieceClass} d="M110 100H360L420 310L110 260Z" fill={`url(#${prefix}-a)`} />
-        <path className={pieceClass} d="M360 100H730V250L420 310Z" fill={`url(#${prefix}-b)`} />
-        <path className={pieceClass} d="M730 250V500H510L420 310Z" fill={`url(#${prefix}-c)`} />
-        <path className={pieceClass} d="M510 500H260L420 310Z" fill={`url(#${prefix}-d)`} />
-        <path className={pieceClass} d="M260 500H110V260L420 310Z" fill={`url(#${prefix}-e)`} />
-      </g>
-      {[
-        "M110 100H360L420 310L110 260Z",
-        "M360 100H730V250L420 310Z",
-        "M730 250V500H510L420 310Z",
-        "M510 500H260L420 310Z",
-        "M260 500H110V260L420 310Z",
-      ].map((d) => (
-        <path key={d} d={d} fill={`url(#${prefix}-grain)`} pointerEvents="none" />
-      ))}
-      <g className="piece-labels" aria-hidden="true">
-        <text x="240" y="205">A</text>
-        <text x="545" y="202">B</text>
-        <text x="595" y="382">C</text>
-        <text x="395" y="445">D</text>
-        <text x="218" y="370">E</text>
-      </g>
-    </g>
-  );
-}
+const optimizations = [
+  {
+    no: "A",
+    title: "先枚举候选 W",
+    body: "底边长度一定是若干外边长度之和。用子集和动态规划只保留尺寸范围内的候选 W，再计算 H=A/W，可减少大量无意义的转弯分支。",
+  },
+  {
+    no: "B",
+    title: "最少候选优先",
+    body: "矩形尺寸确定后，不必机械地顺时针搜索。选择候选拼片位姿最少的未覆盖边界区间先填充，降低搜索树分支数。",
+  },
+  {
+    no: "C",
+    title: "边长可达性 DP",
+    body: "为每条矩形边维护剩余长度。若未使用边的长度集合无法组合出该值，立即回溯，不必等到真正超长。",
+  },
+  {
+    no: "D",
+    title: "两级碰撞检测",
+    body: "先用包围盒或空间索引排除明显不相交的拼片，再对少量候选执行精确多边形相交计算。",
+  },
+  {
+    no: "E",
+    title: "兼容关系预计算",
+    body: "预先计算有向边与四个矩形方向的对齐变换、角点可行性及边长分组，搜索时直接查表。",
+  },
+  {
+    no: "F",
+    title: "记忆化与对称消除",
+    body: "缓存等价的“已用边集合 + 边界覆盖状态 + 已定尺寸”；对相同拼片固定编号顺序，并统一 W≥H，避免重复搜索。",
+  },
+];
 
-function HeroDiagram() {
+function BoundaryWalkDiagram() {
   return (
-    <svg className="hero-svg" viewBox="0 0 840 620" role="img" aria-labelledby="hero-title hero-desc">
-      <title id="hero-title">五块不规则拼片拼成矩形</title>
-      <desc id="hero-desc">五块颜色不同的多边形共同组成矩形，外框边按顺时针方向高亮。</desc>
-      <PieceDefs prefix="hero" />
-      <rect x="58" y="45" width="724" height="522" rx="38" fill="#f4f1e8" opacity=".58" />
-      <path d="M86 75H754V535H86Z" fill="none" stroke="#d9d4c8" strokeWidth="2" strokeDasharray="7 9" />
-      <PuzzlePieces prefix="hero" />
-      <g className="hero-boundary" fill="none" stroke="#15344a" strokeWidth="8" strokeLinecap="round">
-        <path d="M110 500H714" markerEnd="url(#hero-arrow)" />
-        <path d="M730 482V118" markerEnd="url(#hero-arrow)" />
-        <path d="M712 100H128" markerEnd="url(#hero-arrow)" />
-        <path d="M110 118V482" markerEnd="url(#hero-arrow)" />
-      </g>
-      <g className="hero-corners">
-        <circle cx="110" cy="500" r="13" />
-        <circle cx="730" cy="500" r="13" />
-        <circle cx="730" cy="100" r="13" />
-        <circle cx="110" cy="100" r="13" />
-      </g>
-      <g className="hero-callout">
-        <path d="M72 502H35V458" />
-        <rect x="18" y="394" width="188" height="60" rx="16" />
-        <text x="38" y="420">规范化起点</text>
-        <text x="38" y="441" className="small">左下角 · 沿 +x 出发</text>
-      </g>
-      <g className="hero-tag">
-        <rect x="584" y="52" width="170" height="38" rx="19" />
-        <circle cx="607" cy="71" r="6" />
-        <text x="622" y="77">一条有序外边环</text>
-      </g>
-    </svg>
-  );
-}
-
-function JunctionDiagram() {
-  return (
-    <svg viewBox="0 0 900 390" className="wide-svg" role="img" aria-labelledby="junction-title junction-desc">
-      <title id="junction-title">长边对多条短边形成 T 形接缝</title>
-      <desc id="junction-desc">一条长边可以同时与两条短边贴合，因此只寻找整边一一匹配会漏掉正确拼法。</desc>
+    <svg viewBox="0 0 860 560" role="img" aria-labelledby="walk-title walk-desc">
+      <title id="walk-title">外框定姿 DFS 的边界行走过程</title>
+      <desc id="walk-desc">拼片外边从左下角开始沿底边排列，在一个边端点尝试转向右边，宽度确定后由面积得到高度。</desc>
       <defs>
-        <linearGradient id="j-top" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ffbd78" />
-          <stop offset="1" stopColor="#f47459" />
-        </linearGradient>
-        <linearGradient id="j-left" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#83dfce" />
-          <stop offset="1" stopColor="#2eaba5" />
-        </linearGradient>
-        <linearGradient id="j-right" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#b5a2f4" />
-          <stop offset="1" stopColor="#766bd9" />
-        </linearGradient>
-        <filter id="j-shadow" x="-20%" y="-20%" width="140%" height="150%">
-          <feDropShadow dx="0" dy="10" stdDeviation="10" floodColor="#16344b" floodOpacity=".14" />
+        <filter id="piece-shadow" x="-20%" y="-20%" width="140%" height="150%">
+          <feDropShadow dx="0" dy="7" stdDeviation="7" floodColor="#17384b" floodOpacity=".13" />
         </filter>
-        <marker id="j-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-          <path d="M0 0L10 5L0 10Z" fill="#1a4358" />
+        <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+          <path d="M0 0L10 5L0 10Z" fill="#17384b" />
+        </marker>
+        <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+          <path d="M0 0L10 5L0 10Z" fill="#ed684f" />
         </marker>
       </defs>
-      <rect x="32" y="30" width="836" height="328" rx="28" fill="#f8f5ed" stroke="#e2ddd0" />
-      <g filter="url(#j-shadow)">
-        <path d="M180 85H710L660 205H235Z" fill="url(#j-top)" stroke="#fff" strokeWidth="5" />
-        <path d="M235 205H445V315H150Z" fill="url(#j-left)" stroke="#fff" strokeWidth="5" />
-        <path d="M445 205H660L750 315H445Z" fill="url(#j-right)" stroke="#fff" strokeWidth="5" />
-      </g>
-      <path d="M235 205H660" stroke="#e9434f" strokeWidth="8" strokeLinecap="round" />
-      <circle cx="445" cy="205" r="11" fill="#fff" stroke="#e9434f" strokeWidth="5" />
-      <path d="M445 172V112" stroke="#1a4358" strokeWidth="2.5" markerEnd="url(#j-arrow)" />
-      <g className="svg-note">
-        <rect x="352" y="55" width="190" height="54" rx="14" />
-        <text x="447" y="78">T 形接点</text>
-        <text x="447" y="98" className="small">长边 = 短边 1 + 短边 2</text>
-      </g>
-      <g className="bracket" fill="none" stroke="#1a4358" strokeWidth="2.5">
-        <path d="M242 232V246H437V232" />
-        <path d="M453 232V246H653V232" />
-      </g>
-      <text x="340" y="273" className="length-label">ℓ₁</text>
-      <text x="553" y="273" className="length-label">ℓ₂</text>
-      <g className="warning-mark">
-        <circle cx="804" cy="80" r="28" />
-        <path d="M794 70L814 90M814 70L794 90" />
-      </g>
-      <text x="804" y="123" className="warning-text">不是整边一一配对</text>
-    </svg>
-  );
-}
 
-function StageDiagram({ step }: { step: number }) {
-  const completed = (n: number) => step >= n;
-  return (
-    <svg viewBox="0 0 900 640" className="stage-svg" role="img" aria-labelledby="stage-title stage-desc">
-      <title id="stage-title">外框 DFS 的五步过程</title>
-      <desc id="stage-desc">随着步骤推进，矩形底边、尺寸公式、四边环路和最终验证依次出现。</desc>
-      <PieceDefs prefix="stage" />
-      <rect x="45" y="38" width="810" height="550" rx="34" fill="#eef3ef" />
-      <rect x="76" y="68" width="748" height="490" rx="24" fill="#fbfaf5" stroke="#d7ded7" strokeWidth="2" />
-      <g transform="translate(35 24) scale(.95)">
-        <PuzzlePieces prefix="stage" muted={!completed(1)} />
+      <rect x="74" y="52" width="696" height="434" rx="18" fill="#fff" stroke="#d8e0e3" strokeWidth="2" />
+      <path d="M124 436H720V104H124Z" fill="#f8faf9" stroke="#bfcbd0" strokeWidth="2" strokeDasharray="8 8" />
+
+      <g filter="url(#piece-shadow)">
+        <path d="M124 436H278L340 290L124 320Z" fill="#e9866f" stroke="#fff" strokeWidth="5" />
+        <path d="M278 436H470L430 270L340 290Z" fill="#e5b659" stroke="#fff" strokeWidth="5" />
+        <path d="M470 436H720V315L430 270Z" fill="#55bca8" stroke="#fff" strokeWidth="5" />
+        <path d="M720 315V104H520L430 270Z" fill="#7088d7" stroke="#fff" strokeWidth="5" />
+        <path d="M520 104H124V320L340 290L430 270Z" fill="#a983cc" stroke="#fff" strokeWidth="5" />
       </g>
 
-      <g className={`stage-start ${completed(0) ? "visible" : ""}`}>
-        <circle cx="139.5" cy="499" r="22" fill="#fff" stroke="#e44f55" strokeWidth="5" />
-        <circle cx="139.5" cy="499" r="7" fill="#e44f55" />
-        <path d="M139 538V581H267" fill="none" stroke="#173e54" strokeWidth="3" />
-        <rect x="268" y="555" width="190" height="52" rx="16" fill="#173e54" />
-        <text x="363" y="578" fill="#fff" textAnchor="middle" fontWeight="750">选择起点边 e₀</text>
-        <text x="363" y="596" fill="#bfe7dc" textAnchor="middle" fontSize="14">对齐到 +x 方向</text>
+      <g className="piece-letters">
+        <text x="217" y="365">P₁</text>
+        <text x="372" y="382">P₂</text>
+        <text x="578" y="357">P₃</text>
+        <text x="588" y="208">P₄</text>
+        <text x="294" y="196">P₅</text>
       </g>
 
-      <g className={`stage-bottom ${completed(1) ? "visible" : ""}`}>
-        <path d="M140 499H710" stroke="#ff735f" strokeWidth="12" strokeLinecap="round" />
-        <path d="M156 528V544H694V528" fill="none" stroke="#173e54" strokeWidth="3" />
-        <rect x="342" y="530" width="166" height="42" rx="20" fill="#fff" stroke="#ccd9d4" />
-        <text x="425" y="557" textAnchor="middle" fontWeight="800" fill="#173e54">候选宽度 W</text>
+      <g fill="none" stroke="#ed684f" strokeWidth="9" strokeLinecap="round">
+        <path d="M124 436H270" />
+        <path d="M286 436H462" />
+        <path d="M478 436H707" markerEnd="url(#arrow-orange)" />
+      </g>
+      <path d="M720 420V124" fill="none" stroke="#17384b" strokeWidth="8" strokeLinecap="round" markerEnd="url(#arrow-blue)" />
+
+      <g className="edge-lengths">
+        <path d="M124 470V484H278V470M278 470V484H470V470M470 470V484H720V470" />
+        <text x="201" y="512">ℓ₁</text>
+        <text x="374" y="512">ℓ₂</text>
+        <text x="595" y="512">ℓ₃</text>
+        <text x="374" y="543">s = ℓ₁ + ℓ₂ + ℓ₃ = W</text>
       </g>
 
-      <g className={`stage-area ${completed(2) ? "visible" : ""}`}>
-        <rect x="590" y="86" width="212" height="106" rx="20" fill="#173e54" />
-        <text x="696" y="118" textAnchor="middle" fill="#bfe7dc" fontSize="15" fontWeight="700">总面积不变</text>
-        <text x="696" y="153" textAnchor="middle" fill="#fff" fontSize="26" fontWeight="820">H = A / W</text>
-        <text x="696" y="177" textAnchor="middle" fill="#aebfca" fontSize="13">高度被唯一锁定</text>
-        <path d="M757 212V482" stroke="#173e54" strokeWidth="3" />
-        <path d="M747 224L757 208L767 224M747 470L757 486L767 470" fill="none" stroke="#173e54" strokeWidth="3" />
-        <text x="782" y="355" fill="#173e54" fontSize="20" fontWeight="800">H</text>
+      <g className="start-label">
+        <circle cx="124" cy="436" r="10" />
+        <path d="M124 420V390H63" />
+        <rect x="18" y="344" width="151" height="45" rx="10" />
+        <text x="93" y="372">起点 (0,0)</text>
       </g>
 
-      <g className={`stage-loop ${completed(3) ? "visible" : ""}`} fill="none" stroke="#173e54" strokeWidth="8" strokeLinecap="round">
-        <path d="M140 499H696" markerEnd="url(#stage-arrow)" />
-        <path d="M729 483V135" markerEnd="url(#stage-arrow)" />
-        <path d="M710 119H158" markerEnd="url(#stage-arrow)" />
-        <path d="M139 137V477" markerEnd="url(#stage-arrow)" />
-      </g>
-      <g className={`stage-directions ${completed(3) ? "visible" : ""}`}>
-        <text x="425" y="96">−x</text>
-        <text x="425" y="535">+x</text>
-        <text x="104" y="312">−y</text>
-        <text x="748" y="312">+y</text>
+      <g className="turn-label">
+        <circle cx="720" cy="436" r="12" />
+        <path d="M734 436H805V390" />
+        <rect x="660" y="345" width="176" height="45" rx="10" />
+        <text x="748" y="373">枚举：在此转弯</text>
       </g>
 
-      <g className={`stage-valid ${completed(4) ? "visible" : ""}`}>
-        <rect x="82" y="66" width="744" height="494" rx="24" fill="#dff8ed" opacity=".22" stroke="#29a87f" strokeWidth="4" />
-        <g transform="translate(577 454)">
-          <circle cx="70" cy="53" r="48" fill="#fff" stroke="#29a87f" strokeWidth="5" filter="url(#stage-shadow)" />
-          <path d="M46 53L62 69L94 36" fill="none" stroke="#29a87f" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-        </g>
-        <g className="validation-chips">
-          <g transform="translate(103 83)"><rect width="138" height="36" rx="18" /><text x="69" y="24">全部在框内</text></g>
-          <g transform="translate(250 83)"><rect width="138" height="36" rx="18" /><text x="69" y="24">内部不重叠</text></g>
-          <g transform="translate(397 83)"><rect width="178" height="36" rx="18" /><text x="89" y="24">并集 = 目标矩形</text></g>
-        </g>
+      <g className="height-label">
+        <path d="M755 104H780V436H755" />
+        <rect x="650" y="62" width="186" height="34" rx="8" />
+        <text x="743" y="84">H = A / W</text>
       </g>
     </svg>
   );
@@ -278,353 +161,332 @@ function StageDiagram({ step }: { step: number }) {
 
 function SearchTreeDiagram() {
   return (
-    <svg viewBox="0 0 1000 520" className="tree-svg" role="img" aria-labelledby="tree-title tree-desc">
-      <title id="tree-title">深度优先搜索与安全剪枝</title>
-      <desc id="tree-desc">搜索树中一条绿色路径通向可行解，其他分支分别因重叠、越界、尺寸超限和位姿冲突而被安全剪除。</desc>
+    <svg viewBox="0 0 900 300" role="img" aria-labelledby="tree-title tree-desc">
+      <title id="tree-title">继续或转弯形成的 DFS 搜索树</title>
+      <desc id="tree-desc">底边每到一个边端点就尝试继续和转弯，错误尺寸或几何冲突被剪除，正确分支继续搜索。</desc>
       <defs>
-        <filter id="tree-shadow" x="-40%" y="-40%" width="180%" height="180%">
-          <feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#173e54" floodOpacity=".12" />
-        </filter>
-        <linearGradient id="tree-good" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#62dfbc" />
-          <stop offset="1" stopColor="#25a77f" />
-        </linearGradient>
+        <marker id="tree-arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+          <path d="M0 0L9 4.5L0 9Z" fill="#9cabb1" />
+        </marker>
       </defs>
-      <rect x="22" y="25" width="956" height="465" rx="32" fill="#f8f5ed" />
-      <g className="tree-lines" fill="none" strokeLinecap="round">
-        <path className="good" d="M108 255C185 255 185 150 270 150S355 255 445 255S530 145 620 145S710 252 800 252" />
-        <path d="M108 255C190 255 188 370 270 370" />
-        <path d="M270 150C355 150 352 75 440 75" />
-        <path d="M445 255C530 255 528 365 615 365" />
-        <path d="M620 145C710 145 708 68 800 68" />
-        <path d="M620 145C710 145 708 160 800 160" />
+      <g className="tree-paths" fill="none" stroke="#aebbc0" strokeWidth="3">
+        <path d="M80 150H195" markerEnd="url(#tree-arrow)" />
+        <path d="M235 150C315 150 315 72 390 72" markerEnd="url(#tree-arrow)" />
+        <path d="M235 150C315 150 315 228 390 228" markerEnd="url(#tree-arrow)" />
+        <path d="M430 72H595" markerEnd="url(#tree-arrow)" />
+        <path d="M635 72H795" markerEnd="url(#tree-arrow)" />
+        <path d="M430 228H595" markerEnd="url(#tree-arrow)" />
       </g>
-      <g filter="url(#tree-shadow)" className="tree-nodes">
-        <g transform="translate(108 255)">
-          <circle r="48" fill="#173e54" />
-          <text y="-4" fill="#bfe7dc">起点</text>
-          <text y="20" fill="#fff" className="node-strong">e₀</text>
-        </g>
-        <g transform="translate(270 150)">
-          <circle r="40" fill="#fff" stroke="#2db18b" strokeWidth="5" />
-          <text y="7" className="node-strong">+ e₁</text>
-        </g>
-        <g transform="translate(445 255)">
-          <circle r="40" fill="#fff" stroke="#2db18b" strokeWidth="5" />
-          <text y="7" className="node-strong">+ e₂</text>
-        </g>
-        <g transform="translate(620 145)">
-          <circle r="40" fill="#fff" stroke="#2db18b" strokeWidth="5" />
-          <text y="7" className="node-strong">+ e₃</text>
-        </g>
-        <g transform="translate(800 252)">
-          <circle r="53" fill="url(#tree-good)" />
-          <path d="M777 252L793 268L826 230" fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round" />
-        </g>
+      <g className="tree-main">
+        <g transform="translate(60 150)"><circle r="30" /><text y="5">e₀</text></g>
+        <g transform="translate(215 150)"><circle r="30" /><text y="5">e₁</text></g>
+        <g transform="translate(410 72)"><circle r="30" /><text y="5">继续</text></g>
+        <g transform="translate(615 72)"><circle r="30" /><text y="5">e₂</text></g>
+        <g transform="translate(815 72)"><circle r="34" className="success" /><text y="5" className="success-text">继续</text></g>
+        <g transform="translate(410 228)"><circle r="30" /><text y="5">转弯</text></g>
       </g>
-      <g className="pruned-nodes">
-        <g transform="translate(270 370)">
-          <circle r="34" />
-          <path d="M257 357L283 383M283 357L257 383" />
-          <text y="59">正面积重叠</text>
-        </g>
-        <g transform="translate(440 75)">
-          <circle r="34" />
-          <path d="M427 62L453 88M453 62L427 88" />
-          <text y="-48">越出固定半平面</text>
-        </g>
-        <g transform="translate(615 365)">
-          <circle r="34" />
-          <path d="M602 352L628 378M628 352L602 378" />
-          <text y="59">边长超过 W / H</text>
-        </g>
-        <g transform="translate(800 68)">
+      <g className="tree-pruned">
+        <g transform="translate(615 228)">
           <circle r="30" />
-          <path d="M789 57L811 79M811 57L789 79" />
-          <text x="58" y="6">重复使用边</text>
-        </g>
-        <g transform="translate(800 160)">
-          <circle r="30" />
-          <path d="M789 149L811 171M811 149L789 171" />
-          <text x="58" y="6">位姿推导冲突</text>
+          <path d="M603 216L627 240M627 216L603 240" />
+          <text x="48" y="-6">W=s，H=A/W</text>
+          <text x="48" y="14">尺寸或越界失败</text>
         </g>
       </g>
-      <g className="tree-legend">
-        <path d="M70 451H120" className="good" />
-        <text x="132" y="457">可能属于真解：继续深入</text>
-        <path d="M402 451H452" />
-        <text x="464" y="457">数学上不可能：立即剪枝</text>
+      <g className="tree-branch-labels">
+        <text x="298" y="94">沿 +x</text>
+        <text x="298" y="218">转向 +y</text>
       </g>
     </svg>
   );
 }
 
-const code = `search(prefix, usedPieces, poses):
-  if 外框已闭合:
-      return exactValidate(poses)
+function InteractiveStage({ step }: { step: number }) {
+  const visible = (minimum: number) => step >= minimum ? "visible" : "";
+  const piece = (minimum: number) => step >= minimum ? "shown" : "muted";
 
-  for edge in 所有能接到当前端点的未用外边:
-      pose ← align(edge, 当前边界方向)
+  return (
+    <svg viewBox="0 0 900 640" role="img" aria-labelledby="interactive-title interactive-desc">
+      <title id="interactive-title">可交互的外框 DFS 演示</title>
+      <desc id="interactive-desc">从面积预处理、第一块拼片定姿、底边扩展、第一次转弯，到走完外框并完成校验。</desc>
+      <defs>
+        <filter id="interactive-shadow" x="-20%" y="-20%" width="140%" height="150%">
+          <feDropShadow dx="0" dy="8" stdDeviation="8" floodColor="#17384b" floodOpacity=".14" />
+        </filter>
+        <marker id="interactive-blue-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+          <path d="M0 0L10 5L0 10Z" fill="#18384a" />
+        </marker>
+        <marker id="interactive-orange-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+          <path d="M0 0L10 5L0 10Z" fill="#e8674f" />
+        </marker>
+      </defs>
 
-      if overlap(pose, poses): continue
-      if outsideKnownHalfPlanes(pose): continue
-      if sideLengthExceedsTarget(prefix): continue
-      if poseConflicts(edge.piece, pose): continue
+      <rect x="43" y="40" width="814" height="548" rx="24" fill="#f5f7f6" stroke="#dbe2e5" strokeWidth="2" />
+      <rect x="91" y="91" width="718" height="430" rx="14" fill="#fff" stroke="#cbd6da" strokeWidth="2" strokeDasharray="8 8" />
 
-      if 底边刚结束:
-          W ← bottomLength(prefix)
-          H ← totalArea / W
-          if (W, H) 不满足尺寸范围: continue
+      <g filter="url(#interactive-shadow)">
+        <path className={`stage-piece ${piece(1)}`} data-min="1" d="M126 486H280L340 322L126 342Z" fill="#e9866f" stroke="#fff" strokeWidth="5" />
+        <path className={`stage-piece ${piece(2)}`} data-min="2" d="M280 486H474L430 300L340 322Z" fill="#e5b659" stroke="#fff" strokeWidth="5" />
+        <path className={`stage-piece ${piece(2)}`} data-min="2" d="M474 486H774V330L430 300Z" fill="#55bca8" stroke="#fff" strokeWidth="5" />
+        <path className={`stage-piece ${piece(4)}`} data-min="4" d="M774 330V126H540L430 300Z" fill="#7088d7" stroke="#fff" strokeWidth="5" />
+        <path className={`stage-piece ${piece(4)}`} data-min="4" d="M540 126H126V342L340 322L430 300Z" fill="#a983cc" stroke="#fff" strokeWidth="5" />
+      </g>
 
-      if search(prefix + edge, …): return solution
+      <g className={`stage-layer ${visible(0)}`} data-min="0">
+        <rect x="302" y="52" width="296" height="66" rx="14" fill="#18384a" />
+        <text x="450" y="78" fill="#b8ddd4" textAnchor="middle" fontSize="12" fontWeight="800">预处理总面积</text>
+        <text x="450" y="103" fill="#fff" textAnchor="middle" fontSize="20" fontWeight="850">A = 所有拼片面积之和</text>
+      </g>
 
-  return failure`;
+      <g className={`stage-layer ${visible(1)}`} data-min="1">
+        <circle cx="126" cy="486" r="13" fill="#fff" stroke="#e8674f" strokeWidth="5" />
+        <circle cx="126" cy="486" r="4" fill="#e8674f" />
+        <path d="M126 464V414H58" fill="none" stroke="#18384a" strokeWidth="2.5" />
+        <rect x="19" y="369" width="156" height="45" rx="10" fill="#fff" stroke="#dbe2e5" />
+        <text x="97" y="397" fill="#18384a" textAnchor="middle" fontSize="12" fontWeight="800">第一条边从这里出发</text>
+      </g>
+
+      <g className={`stage-layer ${visible(2)}`} data-min="2">
+        <path d="M126 486H752" fill="none" stroke="#e8674f" strokeWidth="10" strokeLinecap="round" markerEnd="url(#interactive-orange-arrow)" />
+        <circle cx="774" cy="486" r="12" fill="#fff" stroke="#e8674f" strokeWidth="5" />
+        <path d="M681 538H774V503" fill="none" stroke="#18384a" strokeWidth="2.5" />
+        <rect x="512" y="523" width="168" height="42" rx="10" fill="#fff" stroke="#dbe2e5" />
+        <text x="596" y="549" fill="#18384a" textAnchor="middle" fontSize="12" fontWeight="800">继续 +x 或在此转弯</text>
+      </g>
+
+      <g className={`stage-layer ${visible(3)}`} data-min="3">
+        <path d="M126 541V557H774V541" fill="none" stroke="#18384a" strokeWidth="2.5" />
+        <text x="450" y="582" fill="#18384a" textAnchor="middle" fontSize="16" fontWeight="850">W = 底边累计长度</text>
+        <path d="M818 126H834V486H818" fill="none" stroke="#18384a" strokeWidth="2.5" />
+        <rect x="655" y="69" width="181" height="39" rx="9" fill="#fff" stroke="#dbe2e5" />
+        <text x="745" y="94" fill="#18384a" textAnchor="middle" fontSize="15" fontWeight="850">H = A / W</text>
+      </g>
+
+      <g className={`stage-layer ${visible(4)}`} data-min="4" fill="none" stroke="#18384a" strokeWidth="8" strokeLinecap="round">
+        <path d="M126 486H748" markerEnd="url(#interactive-blue-arrow)" />
+        <path d="M774 464V148" markerEnd="url(#interactive-blue-arrow)" />
+        <path d="M748 126H152" markerEnd="url(#interactive-blue-arrow)" />
+        <path d="M126 148V462" markerEnd="url(#interactive-blue-arrow)" />
+      </g>
+
+      <g className={`stage-layer ${visible(5)}`} data-min="5">
+        <rect x="91" y="91" width="718" height="430" rx="14" fill="#e4f5ee" opacity=".2" stroke="#289f84" strokeWidth="4" />
+        <circle cx="700" cy="424" r="52" fill="#fff" stroke="#289f84" strokeWidth="5" filter="url(#interactive-shadow)" />
+        <path d="M674 424L692 442L727 400" fill="none" stroke="#289f84" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+        <g className="stage-checks">
+          <g transform="translate(112 106)"><rect width="112" height="35" rx="17" /><text x="56" y="23">全部在框内</text></g>
+          <g transform="translate(234 106)"><rect width="112" height="35" rx="17" /><text x="56" y="23">拼片不重叠</text></g>
+          <g transform="translate(356 106)"><rect width="142" height="35" rx="17" /><text x="71" y="23">所有拼片已放置</text></g>
+        </g>
+      </g>
+    </svg>
+  );
+}
+
+const pseudoCode = `A ← 所有拼片面积之和
+
+DFS(当前边, 当前端点, 已放拼片):
+  如果四条矩形边均已闭合:
+      检查全部拼片是否都在框内、互不重叠
+      通过则返回答案，否则回溯
+
+  枚举一条能接到当前端点的拼片外边:
+      将这条边对齐到当前矩形边
+      同时放入它所属的整块拼片
+
+      如果边被重复使用: 跳过
+      如果同一拼片的位置与之前冲突: 跳过
+      如果拼片重叠或越出已知边界: 跳过
+      如果当前边长度超限: 跳过
+      如果剩余边长已无法补齐: 跳过
+
+      如果当前仍在底边:
+          递归尝试“继续向右”
+
+          W ← 当前底边累计长度
+          H ← A / W
+          如果 W、H 合法:
+              递归尝试“在此转向上方”
+
+      否则如果当前边长度恰好达到目标:
+          强制转向下一条矩形边并递归
+      否则:
+          沿当前方向继续递归
+
+      撤销本次放置
+
+  所有候选均失败时返回无解`;
 
 export default function Home() {
   const [step, setStep] = useState(0);
 
   return (
     <main>
-      <header className="topbar">
-        <a className="brand" href="#top" aria-label="返回顶部">
-          <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-          <span>PUZZLE / MATH</span>
-        </a>
+      <header className="site-header">
+        <a href="#top" className="site-title">矩形拼图 · 外框定姿 DFS</a>
         <nav aria-label="页面导航">
-          <a href="#idea">核心观察</a>
-          <a href="#walkthrough">算法演示</a>
-          <a href="#guarantee">完备性</a>
+          <a href="#algorithm">完整算法</a>
+          <a href="#pruning">剪枝条件</a>
+          <a href="#optimization">优化方法</a>
         </nav>
-        <span className="mode-chip"><i /> 精确几何模式</span>
       </header>
 
-      <section className="hero" id="top">
-        <div className="hero-copy">
-          <div className="eyebrow">QUESTION 2 · MATHEMATICAL SOLVER</div>
-          <h1>沿着外框走，<br />把拼图<em>完整</em>找出来。</h1>
-          <p className="hero-lead">
-            一个利用题设特殊条件的完备算法：每块拼片至少有一条边位于目标矩形外边，
-            因而真正的答案一定对应一条包含全部拼片的有序外边环。
-          </p>
-          <div className="hero-actions">
-            <a className="primary-button" href="#walkthrough">看 5 步演示 <span>↓</span></a>
-            <div className="guarantee-mini">
-              <strong>只要</strong>
-              <span>枚举完整 + 剪枝可靠<br />DFS 就不会漏掉可行解</span>
-            </div>
-          </div>
-        </div>
-        <div className="hero-art">
-          <div className="art-orbit orbit-one" />
-          <div className="art-orbit orbit-two" />
-          <HeroDiagram />
-        </div>
-      </section>
-
-      <section className="assumption-strip" aria-label="算法假设">
-        <span>算法前提</span>
-        <p>精确多边形坐标</p><i />
-        <p>只允许平移与旋转</p><i />
-        <p>目标是无缝无重叠的矩形</p><i />
-        <p>每片至少一条完整边在外框上</p>
-      </section>
-
-      <section className="section challenge" id="idea">
-        <div className="section-heading two-col">
-          <div>
-            <span className="section-no">01 / 为什么换思路</span>
-            <h2>内部接缝，不一定是<br />“整条边对整条边”</h2>
-          </div>
-          <div className="section-intro">
-            <p>
-              如果普通 DFS 只寻找“等长整边配对”，遇到一条长边同时贴住两条短边时，
-              正确答案会被直接漏掉。
-            </p>
-            <div className="insight-pill">外框不会有 T 形接缝，因此更适合作为搜索主线</div>
-          </div>
-        </div>
-        <div className="diagram-card junction-card">
-          <JunctionDiagram />
-          <div className="diagram-caption">
-            <span>易漏解的内部结构</span>
-            <p>红线是同一条长边，却由下方两条短边共同覆盖。</p>
-          </div>
-        </div>
-      </section>
-
-      <section className="section core-observation">
-        <div className="observation-card">
-          <div className="observation-number">∮</div>
-          <div>
-            <span className="section-no">核心观察</span>
-            <h2>把答案看成一条绕矩形一周的边环。</h2>
-          </div>
+      <section className="intro" id="top">
+        <div>
+          <span className="label">E 题第 2 问 · 精确几何</span>
+          <h1>外框定姿 DFS</h1>
           <p>
-            从左下角沿 <b>+x</b> 出发，方向只会依次变为
-            <b> +y → −x → −y</b>。每选中一条外边，
-            它所属拼片的全局位姿就被确定。
+            每次选择一条外框边，同时确定它所属整块拼片的位姿。
+            底边第一次转弯确定 W，由总面积得到 H；随后走完右、上、左三边，
+            在搜索过程中持续执行几何与长度剪枝。
           </p>
+        </div>
+        <div className="state-box">
+          <span>DFS 每一步记录</span>
+          <dl>
+            <div><dt>方向</dt><dd>正在走底、右、上还是左边</dd></div>
+            <div><dt>端点</dt><dd>下一条外框边从哪里开始</dd></div>
+            <div><dt>拼片</dt><dd>已经放好的拼片位置</dd></div>
+            <div><dt>尺寸</dt><dd>第一次转弯后确定 W 和 H</dd></div>
+          </dl>
         </div>
       </section>
 
-      <section className="section walkthrough" id="walkthrough">
-        <div className="section-heading">
-          <span className="section-no">02 / 可交互算法演示</span>
-          <h2>外框 DFS，五步确定所有拼片</h2>
-          <p>点击步骤，观察搜索信息如何从一条起始边扩展成完整的几何证书。</p>
+      <section className="algorithm section" id="algorithm">
+        <div className="section-title">
+          <span>01</span>
+          <div>
+            <h2>完整算法</h2>
+            <p>从输入预处理到最终验收，DFS 始终操作“有向外边 + 整块拼片位姿”。</p>
+          </div>
         </div>
 
-        <div className="walkthrough-shell">
-          <div className="step-rail" role="tablist" aria-label="算法步骤">
-            {steps.map((item, index) => (
+        <div className="interactive-shell">
+          <div className="interactive-rail" role="tablist" aria-label="算法步骤">
+            {algorithmSteps.map((item, index) => (
               <button
                 type="button"
                 role="tab"
                 aria-selected={step === index}
                 className={step === index ? "active" : step > index ? "done" : ""}
                 onClick={() => setStep(index)}
-                key={item.number}
+                data-body={item.body}
+                data-formula={item.formula}
+                key={item.no}
               >
-                <span>{item.number}</span>
+                <span>{item.no}</span>
                 <div>
-                  <small>{item.kicker}</small>
+                  <small>STEP {item.no}</small>
                   <strong>{item.title}</strong>
                 </div>
               </button>
             ))}
           </div>
-          <div className="stage-panel">
-            <StageDiagram step={step} />
-            <div className="stage-copy" aria-live="polite">
-              <div className="stage-copy-top">
-                <span>{steps[step].number}</span>
-                <small>{steps[step].kicker}</small>
-              </div>
-              <h3>{steps[step].title}</h3>
-              <p>{steps[step].copy}</p>
-              <div className="stage-note"><i />{steps[step].note}</div>
-              <div className="stage-controls">
-                <button type="button" onClick={() => setStep((step + 4) % 5)} aria-label="上一步">←</button>
-                <span>{step + 1} / 5</span>
-                <button type="button" onClick={() => setStep((step + 1) % 5)} aria-label="下一步">→</button>
-              </div>
+          <div className="interactive-main">
+            <div className="interactive-visual">
+              <InteractiveStage step={step} />
+            </div>
+            <div className="interactive-copy" aria-live="polite">
+              <span>{algorithmSteps[step].no}</span>
+              <h3>{algorithmSteps[step].title}</h3>
+              <p>{algorithmSteps[step].body}</p>
+              {algorithmSteps[step].formula && <div>{algorithmSteps[step].formula}</div>}
+              <nav aria-label="切换算法步骤">
+                <button type="button" onClick={() => setStep((step + 5) % 6)} aria-label="上一步">←</button>
+                <small>{step + 1} / 6</small>
+                <button type="button" onClick={() => setStep((step + 1) % 6)} aria-label="下一步">→</button>
+              </nav>
             </div>
           </div>
         </div>
+
+        <div className="code-panel">
+          <div className="code-header">
+            <strong>外框定姿 DFS 伪代码</strong>
+            <span>完整搜索流程</span>
+          </div>
+          <pre><code>{pseudoCode}</code></pre>
+        </div>
       </section>
 
-      <section className="section pruning">
-        <div className="section-heading two-col">
+      <section className="section pruning" id="pruning">
+        <div className="section-title">
+          <span>02</span>
           <div>
-            <span className="section-no">03 / DFS 怎样变快</span>
-            <h2>剪掉“不可能”，<br />保留“不确定”</h2>
+            <h2>剪枝条件</h2>
+            <p>以下条件均为必要条件；剪掉这些分支不会排除正确解。</p>
           </div>
-          <p className="section-intro">
-            关键不在于剪枝越多越好，而在于每次剪枝都能证明：
-            当前前缀不可能扩展成任何合法矩形。
-          </p>
         </div>
-        <div className="diagram-card tree-card">
-          <SearchTreeDiagram />
+
+        <div className="pruning-table">
+          <div className="table-row table-head">
+            <span>触发时机</span>
+            <span>判定条件</span>
+            <span>处理</span>
+          </div>
+          {pruningRows.map(([when, condition, action], index) => (
+            <div className="table-row" key={condition}>
+              <span><b>{String(index + 1).padStart(2, "0")}</b>{when}</span>
+              <span>{condition}</span>
+              <span><i />{action}</span>
+            </div>
+          ))}
         </div>
-        <div className="prune-grid">
-          <article className="safe-card">
-            <div className="card-icon check">✓</div>
-            <div>
-              <span>可靠剪枝 · 可以保证完备</span>
-              <h3>被剪掉的分支，数学上必无解</h3>
-              <ul>
-                <li>已放拼片出现正面积重叠</li>
-                <li>拼片越过已经确定的矩形半平面</li>
-                <li>某一边累计长度超过 W 或 H</li>
-                <li>同一拼片被推导出互相冲突的位姿</li>
-                <li>总面积与候选尺寸或题目范围矛盾</li>
-              </ul>
-            </div>
-          </article>
-          <article className="unsafe-card">
-            <div className="card-icon cross">×</div>
-            <div>
-              <span>启发式剪枝 · 可能漏解</span>
-              <h3>速度更快，但不能再承诺一定找到</h3>
-              <ul>
-                <li>每条边只保留评分最高的 Top-K 候选</li>
-                <li>贪心地只尝试“当前看起来最好”的拼片</li>
-                <li>因为局部轮廓“不像矩形”就提前删除</li>
-                <li>设定硬性搜索节点数或超时上限</li>
-                <li>使用小于输入误差的过紧数值容差</li>
-              </ul>
-            </div>
-          </article>
+
+        <div className="validation">
+          <div>
+            <span>最终校验 1</span>
+            <strong>全部在框内</strong>
+            <p>所有拼片位于候选矩形内。</p>
+          </div>
+          <div>
+            <span>最终校验 2</span>
+            <strong>拼片不重叠</strong>
+            <p>任意两块拼片内部没有正面积重叠。</p>
+          </div>
+          <div>
+            <span>面积条件</span>
+            <strong>A = W × H</strong>
+            <p>框内且不重叠时，面积相等保证没有正面积空洞。</p>
+          </div>
         </div>
       </section>
 
-      <section className="section guarantee" id="guarantee">
-        <div className="section-heading">
-          <span className="section-no">04 / 为什么一定能找到</span>
-          <h2>完备性的四步逻辑</h2>
+      <section className="section optimization" id="optimization">
+        <div className="section-title">
+          <span>03</span>
+          <div>
+            <h2>优化方法</h2>
+            <p>不改变候选集合，只调整候选生成、判定顺序与重复状态处理。</p>
+          </div>
         </div>
-        <div className="proof-flow">
-          {[
-            ["真解一定有外框边环", "把任意正确拼法平移、旋转到“左下角从 +x 出发”的规范位置。"],
-            ["正确边环一定在枚举中", "候选生成器遍历每块拼片、每条边及其可行朝向，不遗漏下一条外边。"],
-            ["真解前缀不会被可靠剪枝", "正确拼法没有越界、重叠、长度超限或位姿冲突，所以每个前缀都能存活。"],
-            ["闭环后严格验证通过", "所有拼片都已被定姿，且其并集恰好等于候选矩形，算法返回可行解。"],
-          ].map(([title, text], index) => (
-            <article key={title}>
-              <div className="proof-index">{index + 1}</div>
-              <div>
-                <h3>{title}</h3>
-                <p>{text}</p>
-              </div>
-              {index < 3 && <span className="proof-arrow" aria-hidden="true">→</span>}
+
+        <div className="optimization-grid">
+          {optimizations.map((item) => (
+            <article key={item.no}>
+              <span>{item.no}</span>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
             </article>
           ))}
         </div>
-        <div className="theorem">
-          <span>结论</span>
-          <p>
-            <b>有限搜索空间</b> + <b>完整候选生成</b> + <b>可靠剪枝</b> + <b>无超时截断</b>
-            <strong> ⇒ 有解必能找到；无解最终会穷尽并报告失败。</strong>
-          </p>
-        </div>
-      </section>
 
-      <section className="section validator">
-        <div className="section-heading two-col">
-          <div>
-            <span className="section-no">05 / 最终几何证书</span>
-            <h2>闭合不等于完成，<br />还要检查三个集合条件</h2>
-          </div>
-          <div className="formula-stack">
-            <div><span>框内</span><code>T(Pᵢ) ⊆ R</code></div>
-            <div><span>不重叠</span><code>int T(Pᵢ) ∩ int T(Pⱼ) = ∅</code></div>
-            <div><span>无空洞</span><code>area((⋃ T(Pᵢ)) △ R) = 0</code></div>
-          </div>
+        <div className="implementation-order">
+          <h3>推荐判定顺序</h3>
+          <ol>
+            <li><span>1</span>查表生成边对齐变换</li>
+            <li><span>2</span>重复边与位姿一致性</li>
+            <li><span>3</span>边长超限与剩余长度可达性</li>
+            <li><span>4</span>包围盒快速碰撞</li>
+            <li><span>5</span>精确多边形相交与半平面检查</li>
+            <li><span>6</span>递归并记录等价状态</li>
+          </ol>
         </div>
-        <div className="code-card">
-          <div className="code-topbar">
-            <span><i /><i /><i /></span>
-            <strong>boundary_dfs.pseudo</strong>
-            <em>核心伪代码</em>
-          </div>
-          <pre><code>{code}</code></pre>
-        </div>
-      </section>
-
-      <section className="takeaway">
-        <span className="section-no">一句话记住</span>
-        <h2>不是“猜内部怎么贴”，而是“枚举外框怎么走”。</h2>
-        <p>
-          题设把每块拼片都暴露在矩形边界上，所以边界顺序足以确定全部位姿；
-          DFS 负责不漏分支，可靠剪枝负责让它尽可能快。
-        </p>
-        <a href="#top">回到开头 ↑</a>
       </section>
 
       <footer>
-        <span>RECTANGULAR PUZZLE · EXACT SOLVER</span>
-        <p>面向 E 题第 2 问的数学算法示意</p>
+        <span>外框定姿 DFS</span>
+        <p>输入为精确多边形坐标，只允许平移与旋转。</p>
       </footer>
     </main>
   );
